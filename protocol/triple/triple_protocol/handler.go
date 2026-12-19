@@ -178,6 +178,7 @@ func generateClientStreamHandlerFunc(
 		stream := &ClientStream{conn: conn}
 		// Expose incoming headers through context for user logic via FromIncomingContext.
 		ctx = newIncomingContext(ctx, conn.RequestHeader())
+		ctx = context.WithValue(ctx, handlerOutgoingKey{}, conn)
 		res, err := streamFunc(ctx, stream)
 
 		if outgoingData := ExtractFromOutgoingContext(ctx); outgoingData != nil {
@@ -243,6 +244,7 @@ func generateServerStreamHandlerFunc(
 		}
 		// Expose incoming headers through context for user logic via FromIncomingContext.
 		ctx = newIncomingContext(ctx, conn.RequestHeader())
+		ctx = context.WithValue(ctx, handlerOutgoingKey{}, conn)
 		err := streamFunc(
 			ctx,
 			&Request{
@@ -301,6 +303,7 @@ func generateBidiStreamHandlerFunc(
 	implementation := func(ctx context.Context, conn StreamingHandlerConn) error {
 		// Expose incoming headers through context for user logic via FromIncomingContext.
 		ctx = newIncomingContext(ctx, conn.RequestHeader())
+		ctx = context.WithValue(ctx, handlerOutgoingKey{}, conn)
 		err := streamFunc(ctx, &BidiStream{conn: conn})
 		if err != nil {
 			return err

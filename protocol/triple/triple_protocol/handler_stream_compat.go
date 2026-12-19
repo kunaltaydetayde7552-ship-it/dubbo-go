@@ -19,6 +19,8 @@ package triple_protocol
 
 import (
 	"context"
+	"net/http"
+	"net/textproto"
 )
 
 import (
@@ -36,17 +38,34 @@ type compatHandlerStream struct {
 }
 
 func (c *compatHandlerStream) SetHeader(md metadata.MD) error {
-	// todo(DMwangnima): add header method for streaming
+	mergeHeaders(c.conn.ResponseHeader(), metadataToHTTPHeader(md))
 	return nil
 }
 
 func (c *compatHandlerStream) SendHeader(md metadata.MD) error {
-	// todo(DMwangnima): add header method for streaming
-	return nil
+	mergeHeaders(c.conn.ResponseHeader(), metadataToHTTPHeader(md))
+	return c.conn.Send(nil)
 }
 
 func (c *compatHandlerStream) SetTrailer(md metadata.MD) {
-	// todo(DMwangnima): add trailer method for streaming
+	mergeHeaders(c.conn.ResponseTrailer(), metadataToHTTPHeader(md))
+}
+
+// metadataToHTTPHeader converts gRPC metadata into the HTTP header map used by
+// the Triple transport. Metadata keys are canonicalized because metadata.MD
+// conventionally stores lower-case keys while http.Header lookups use canonical
+// MIME header names. Values are copied so callers can safely reuse or mutate
+// their metadata after the ServerStream method returns.
+func metadataToHTTPHeader(md metadata.MD) http.Header {
+	header := make(http.Header, len(md))
+	for key, values := range md {
+		canonical := textproto.CanonicalMIMEHeaderKey(key)
+		if canonical == "" {
+			continue
+		}
+		header[canonical] = append([]string(nil), values...)
+	}
+	return header
 }
 
 func (c *compatHandlerStream) Context() context.Context {
@@ -72,9 +91,9 @@ func (c *compatHandlerStream) RecvMsg(m any) error {
 // injected into the context as gRPC-compatible metadata together with the
 // [constant.TripleGoInterfaceName] value. When an [Interceptor] is provided,
 // it wraps the whole implementation, so it runs before the metadata
-// injection. Note that SetHeader, SendHeader and SetTrailer on the adapted
-// [grpc.ServerStream] are no-ops: metadata set through them is silently
-// dropped.
+// injection. SetHeader, SendHeader and SetTrailer on the adapted
+// [grpc.ServerStream] are translated to the underlying Triple response
+// headers and trailers.
 func NewCompatStreamHandler(
 	procedure string,
 	srv any,
